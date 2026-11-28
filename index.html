@@ -132,7 +132,7 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
     <div class="meta"><span id="meta"></span><button id="edit" hidden>Edit</button><button id="del" class="danger" hidden>Delete</button></div>
     <div id="out"></div>
   </div>
-  <p class="hint">Tap a bar or a note to jump the video there (after syncing). Your own tabs and syncs are saved on this phone. <span id="ver">v5</span></p>
+  <p class="hint">Tap a bar or a note to jump the video there (after syncing). Your own tabs and syncs are saved on this phone. <span id="ver"></span></p>
 </main>
 </div>
 
@@ -153,6 +153,8 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
 
 <script>
 {
+const APPVER='v6'; // keep in step with VERSION in sw.js
+document.getElementById('ver').textContent=APPVER;
 const BUILTIN=[
 {title:"La peace",video:"HeRxRizi0GQ",tab:`
 e|--5-3-2-3-|--3-1-0-1-|--1-0---0-|--0-------|--5-3-2-3-|--6-5-4-5-|--8-6-5-6-|--5-3---0-|
@@ -208,7 +210,7 @@ function render(){
   const s=songs[cur],p=parse(s.tab);
   P=p;N=notes(p);
   $('title').textContent=s.title;document.title=s.title+' – Tab Book';
-  $('meta').textContent=p.n+' bars';
+  $('meta').textContent=p.n+' bars · '+APPVER;
   $('edit').hidden=$('del').hidden=!s.own;
   let rows=p.rows;
   if(hideEmpty)rows=rows.filter(r=>/\d/.test(r.bars.join('')));
@@ -376,7 +378,7 @@ const applyMini=()=>{$('vbox').classList.toggle('mini',mini);mb.setAttribute('ar
 mb.addEventListener('click',()=>{mini=!mini;store.mini=mini;save();applyMini()});
 
 function updateSyncInfo(){
-  $('syncinfo').textContent=TL?(TL.mode==='note'?'Synced to notes ✓':'Synced to bars ✓'):'Not synced yet';
+  $('syncinfo').textContent=(TL?(TL.mode==='note'?'Synced to notes ✓':'Synced to bars ✓'):'Not synced yet')+' · '+APPVER;
   $('sync').textContent=TL?'Re-sync':'Sync';
 }
 // extend tap list to every bar using the average bar length
@@ -478,7 +480,16 @@ function tick(){
 fillSongs();applyRot();setVideo();loadYT();requestAnimationFrame(tick);
 const ro=new ResizeObserver(()=>render());ro.observe($('out'));
 if(document.fonts)document.fonts.ready.then(render);
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+// updates: check for a new sw.js on every start and when the app comes back to the front;
+// when a new version takes over, reload once so the new page shows right away
+if('serviceWorker' in navigator){
+  const had=!!navigator.serviceWorker.controller;let reloaded=false;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had&&!reloaded&&!syncing){reloaded=true;location.reload()}});
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{
+    reg.update().catch(()=>{});
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')reg.update().catch(()=>{})});
+  }).catch(()=>{});
+}
 }
 </script>
 </body>

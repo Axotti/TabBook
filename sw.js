@@ -1,5 +1,5 @@
 // Keeps Tab Book working offline. Bump VERSION when you upload a new index.html.
-const VERSION = 'tabbook-v5';
+const VERSION = 'tabbook-v6'; // keep in step with APPVER in index.html
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

@@ -8,7 +8,7 @@ The owner is a beginner guitarist and uses it mostly on mobile. Keep the UI simp
 |---|---|
 | `index.html` | The whole app: styles, markup, script (one `<script>` block, wrapped in `{ }`) |
 | `manifest.webmanifest` | PWA manifest: `display: fullscreen`, `orientation: any`, icons |
-| `sw.js` | Service worker: network-first, offline fallback. Only caches same-origin + Google Fonts. **Bump `VERSION` when shipping changes.** |
+| `sw.js` | Service worker: network-first (same-origin fetches use `cache:'no-cache'` to get past GitHub Pages' 10-min HTTP cache), offline fallback. Only caches same-origin + Google Fonts. **When shipping changes, bump `VERSION` in sw.js and `APPVER` in index.html together** (the version shows in the meta line, the sync info and the footer). The page checks for a new SW on start and when it comes back to the front, and reloads once when a new SW takes control (not while syncing). |
 | `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png` | App icons (flat in root on purpose – easier upload from a phone) |
 
 Hosting: **GitHub Pages** from `main` / root. Repo: https://github.com/Axotti/TabBook, live at https://axotti.github.io/TabBook/. Pushing to `main` redeploys (remember to bump `VERSION` in `sw.js`).
