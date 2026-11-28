@@ -1,5 +1,5 @@
 // Keeps Tab Book working offline. Bump VERSION when you upload a new index.html.
-const VERSION = 'tabbook-v4';
+const VERSION = 'tabbook-v5';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -16,7 +16,9 @@ self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (u.origin !== self.location.origin && !u.host.endsWith('fonts.googleapis.com') && !u.host.endsWith('fonts.gstatic.com')) return;
   e.respondWith(
-    fetch(e.request).then(res => {
+    // same-origin: 'no-cache' makes the browser re-check with the server, so GitHub Pages'
+    // 10-minute HTTP cache can't hand back an old index.html after an update
+    fetch(u.origin === self.location.origin ? new Request(e.request, { cache: 'no-cache' }) : e.request).then(res => {
       if (res.ok || res.type === 'opaque') {
         const copy = res.clone();
         caches.open(VERSION).then(c => c.put(e.request, copy)).catch(() => {});
