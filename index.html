@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tab Book</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#151515">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tab Book">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbfaf6,#141414);--paper:light-dark(#ffffff,#1d1d1d);
+  --ink:light-dark(#151515,#ece9e2);--soft:light-dark(#8a8780,#8d8a84);
+  --line:light-dark(#e4e1d8,#333);--accent:light-dark(#c8281e,#ff6a5c);--fret:light-dark(#000,#fff);
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg)}
+body{color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);
+  padding:calc(10px + var(--st)) calc(max(4vw,12px) + var(--sr)) 10px calc(max(4vw,12px) + var(--sl));
+  display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center}
+h1{font:600 clamp(24px,6vw,36px)/1.05 Fraunces,Georgia,serif;margin:0;flex:1 1 auto}
+.ctrl{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+select,button,input,textarea{font:500 16px Inter,sans-serif;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:10px}
+select,button{min-height:44px;padding:0 12px;cursor:pointer}
+button.sq{width:44px;padding:0;font-size:20px}
+button[aria-pressed=true],button.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.danger{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(max(4vw,12px) + var(--sl))}
+.sheet{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px max(3vw,12px) 22px}
+.meta{color:var(--soft);font-size:14px;margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.meta button{min-height:36px;font-size:14px}
+.sys{margin:0 0 18px;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;display:flex;flex-wrap:nowrap}
+.sys:last-child{margin-bottom:0}
+.sys pre{margin:0;font:inherit;line-height:1.35;white-space:pre}
+.bar{position:relative;border-radius:6px;transition:background .15s}
+.bar[data-k]{cursor:pointer}
+.bar.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.cur{position:absolute;top:1.6em;bottom:0;width:2px;margin-left:-1px;background:var(--accent);display:none;border-radius:2px}
+.bar.on .cur.go{display:block}
+.num{color:var(--accent);font-size:.72em;font-weight:700;display:block;height:2.2em;line-height:2.2em;white-space:pre}
+/* video */
+#vbox{margin:0 0 14px}
+#vbox[hidden]{display:none}
+.vwrap{position:relative;aspect-ratio:16/9;max-height:42vh;margin:0 auto;background:#000;border-radius:12px;overflow:hidden}
+.vwrap iframe,.vwrap>div{position:absolute;inset:0;width:100%;height:100%;border:0}
+.vmsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:#ccc;padding:16px;font-size:14px}
+.vbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.vbar .grow{flex:1}
+.vbar small{color:var(--soft)}
+#vbox.mini .vwrap{max-height:22vh}
+#syncp{background:var(--paper);border:2px solid var(--accent);border-radius:12px;padding:12px;margin-top:8px;display:grid;gap:8px}
+#syncp[hidden]{display:none}
+#syncp p{margin:0;font-size:14px}
+#tap{min-height:64px;font-size:22px;font-weight:600;background:var(--accent);color:#fff;border-color:var(--accent)}
+#page.rot .vwrap{max-height:45vh}
+.str{color:var(--soft)}.f{color:var(--fret);font-weight:700}.l{color:var(--soft);opacity:.75}
+.hint{color:var(--soft);font-size:13px;text-align:center;margin-top:14px}
+.empty{color:var(--soft);text-align:center;padding:30px 0}
+#probe{position:absolute;visibility:hidden;font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;white-space:pre}
+/* add-tab sheet */
+#dlg{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+#dlg.open{display:flex}
+#dlg form{background:var(--bg);width:min(720px,100%);max-height:100%;overflow:auto;border-radius:16px 16px 0 0;
+  padding:18px calc(16px + var(--sr)) calc(18px + var(--sb)) calc(16px + var(--sl));display:grid;gap:10px}
+#dlg h2{font:600 24px/1.1 Fraunces,Georgia,serif;margin:0}
+#dlg label{font-size:14px;color:var(--soft)}
+#dlg input,#dlg textarea{width:100%;padding:10px 12px}
+#dlg textarea{min-height:40vh;font:14px/1.35 "JetBrains Mono",ui-monospace,monospace;white-space:pre;overflow:auto}
+#dlg .row{display:flex;gap:8px;justify-content:flex-end}
+#err{color:var(--accent);font-size:14px;margin:0;min-height:1em}
+@media(max-width:600px){header{position:static}h1{flex-basis:100%}.ctrl.song{flex:1}.ctrl.song select{width:100%}
+  select,button{min-height:40px;font-size:15px}button.sq{width:40px}.vwrap{max-height:30vh}#vbox.mini .vwrap{max-height:18vh}}
+/* sideways mode */
+#page.rot{position:fixed;top:0;left:var(--vw);width:var(--vh);height:var(--vw);transform-origin:top left;
+  transform:rotate(90deg);overflow-y:auto;background:var(--bg);z-index:9999;-webkit-overflow-scrolling:touch}
+#page.rot header{padding:4px 12px;gap:6px}
+#page.rot h1{flex:1 1 auto;font-size:20px}
+#page.rot .ctrl.song{flex:0 1 auto}
+#page.rot select,#page.rot button{min-height:36px;font-size:14px}
+#page.rot button.sq{width:36px}
+#page.rot main{padding:6px 10px 20px}
+#page.rot .sheet{border:0;border-radius:0;padding:8px 4px}
+#page.rot .meta,#page.rot .hint{display:none}
+#page.full{transform:none;left:0;width:100vw;height:100vh}
+#page.full header{padding:4px calc(12px + var(--sr)) 4px calc(12px + var(--sl))}
+#page.full main{padding:6px calc(10px + var(--sr)) 20px calc(10px + var(--sl))}
+</style>
+</head>
+<body>
+<div id="page">
+<header>
+  <h1 id="title">Tab Book</h1>
+  <div class="ctrl song"><select id="song" aria-label="Choose song"></select></div>
+  <div class="ctrl">
+    <button class="sq" id="smaller" aria-label="Smaller text">−</button>
+    <button class="sq" id="bigger" aria-label="Bigger text">+</button>
+    <button id="hide" aria-pressed="false">Only used strings</button>
+    <button id="rot" aria-pressed="false">⟳ Landscape</button>
+    <button id="add" class="main">+ Add tab</button>
+  </div>
+</header>
+<main>
+  <section id="vbox" hidden>
+    <div class="vwrap"><div id="yt"></div><div class="vmsg" id="vmsg">Loading video…</div></div>
+    <div class="vbar">
+      <button id="play" class="sq" aria-label="Play or pause">▶</button>
+      <select id="speed" aria-label="Speed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option></select>
+      <button id="follow" aria-pressed="true">Follow</button>
+      <button id="mini" aria-pressed="false">Small video</button>
+      <span class="grow"></span>
+      <small id="syncinfo"></small>
+      <button id="sync">Sync</button>
+    </div>
+    <div id="syncp" hidden>
+      <p id="synctext"></p>
+      <button id="tap">Bar 1 starts now</button>
+      <div class="vbar"><button id="undo">Undo</button><button id="clear" class="danger">Clear sync</button><span class="grow"></span><button id="scancel">Cancel</button><button id="sdone" class="main">Done</button></div>
+    </div>
+  </section>
+  <div class="sheet">
+    <div class="meta"><span id="meta"></span><button id="edit" hidden>Edit</button><button id="del" class="danger" hidden>Delete</button></div>
+    <div id="out"></div>
+  </div>
+  <p class="hint">Tap a bar to jump the video there (after syncing). Your own tabs and syncs are saved on this phone.</p>
+</main>
+</div>
+
+<div id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <form id="form">
+    <h2 id="dlgT">Add tab</h2>
+    <label for="fTitle">Song name</label>
+    <input id="fTitle" required autocomplete="off">
+    <label for="fVideo">YouTube link (optional)</label>
+    <input id="fVideo" type="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
+    <label for="fTab">Paste the tab (lines starting with e| B| G| D| A| E|)</label>
+    <textarea id="fTab" required spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <p id="err"></p>
+    <div class="row"><button type="button" id="cancel">Cancel</button><button type="submit" class="main">Save</button></div>
+  </form>
+</div>
+<span id="probe">0000000000</span>
+
+<script>
+{
+const BUILTIN=[
+{title:"La peace",video:"HeRxRizi0GQ",tab:`
+e|--5-3-2-3-|--3-1-0-1-|--1-0---0-|--0-------|--5-3-2-3-|--6-5-4-5-|--8-6-5-6-|--5-3---0-|
+B|----------|----------|------4---|----3-2-3-|----------|----------|----------|------6---|
+G|----------|----------|----------|----------|----------|----------|----------|----------|
+D|----------|----------|----------|----------|----------|----------|----------|----------|
+A|----------|----------|----------|----------|----------|----------|----------|----------|
+E|----------|----------|----------|----------|----------|----------|----------|----------|
+`}
+];
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let store={};try{store=JSON.parse(localStorage.getItem('tabbook')||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem('tabbook',JSON.stringify(store))}catch(e){}};
+store.mine=store.mine||[];
+let size=store.size||16, hideEmpty=!!store.hide, rot=!!store.rot;
+const all=()=>[...BUILTIN.map(s=>({...s,own:false})),...store.mine.map((s,i)=>({...s,own:true,idx:i}))];
+let cur=store.song||0;
+
+function parse(txt){
+  const order=[],strings={};
+  for(const raw of txt.split('\n')){
+    const m=raw.trim().match(/^([a-gA-G][#b]?)\s*\|(.*)$/);
+    if(!m)continue;
+    const key=m[1];
+    if(!strings[key]){strings[key]={name:key,bars:[]};order.push(key)}
+    strings[key].bars.push(...m[2].split('|').filter(b=>b.length));
+  }
+  const rows=order.map(k=>strings[k]);
+  const n=rows.length?Math.max(...rows.map(r=>r.bars.length)):0;
+  const w=[];for(let i=0;i<n;i++)w[i]=Math.max(...rows.map(r=>(r.bars[i]||'').length));
+  return{rows,n,w};
+}
+const colour=seg=>esc(seg).replace(/(\d+)/g,'<span class="f">$1</span>').replace(/(-+)/g,'<span class="l">$1</span>');
+
+function render(){
+  const songs=all();
+  if(cur>=songs.length)cur=0;
+  const s=songs[cur],p=parse(s.tab);
+  $('title').textContent=s.title;document.title=s.title+' – Tab Book';
+  $('meta').textContent=p.n+' bars';
+  $('edit').hidden=$('del').hidden=!s.own;
+  let rows=p.rows;
+  if(hideEmpty)rows=rows.filter(r=>/\d/.test(r.bars.join('')));
+  const out=$('out');
+  if(!rows.length){out.innerHTML='<p class="empty">No tab lines found in this song.</p>';return}
+  out.style.fontSize=size+'px';
+  const probe=$('probe');probe.style.fontSize=size+'px';
+  const cw=probe.getBoundingClientRect().width/10;
+  const avail=out.clientWidth;
+  const labelW=Math.max(...rows.map(r=>r.name.length))+1;
+  const lines=[];let i=0;
+  while(i<p.n){
+    let used=labelW;const start=i;
+    while(i<p.n&&((used+p.w[i]+1)*cw<=avail||i===start)){used+=p.w[i]+1;i++}
+    lines.push([start,i]);
+  }
+  out.innerHTML=lines.map(([a,b])=>{
+    const lab=rows.map(r=>esc(r.name.padEnd(labelW-1,' '))+'|').join('\n');
+    let bars='';
+    for(let k=a;k<b;k++){
+      const txt=rows.map(r=>colour((r.bars[k]||'').padEnd(p.w[k],'-'))+'<span class="str">|</span>').join('\n');
+      bars+=`<div class="bar" data-k="${k}"><span class="num">${k+1}</span><pre>${txt}</pre><i class="cur"></i></div>`;
+    }
+    return `<div class="sys"><div class="bar"><span class="num"> </span><pre class="str">${lab}</pre></div>${bars}</div>`;
+  }).join('');
+  P=p;barEls=[...out.querySelectorAll('.bar[data-k]')];lastK=-1;
+}
+let P={n:0,w:[]},barEls=[],lastK=-1;
+
+function fillSongs(){
+  const songs=all();
+  $('song').innerHTML=songs.map((s,i)=>`<option value="${i}">${esc(s.title)}${s.own?' ✎':''}</option>`).join('');
+  $('song').value=cur;
+}
+const pick=i=>{cur=i;store.song=cur;save();endSync(false);fillSongs();render();setVideo()};
+$('song').addEventListener('change',e=>pick(+e.target.value));
+$('smaller').addEventListener('click',()=>{size=Math.max(10,size-1);store.size=size;save();render()});
+$('bigger').addEventListener('click',()=>{size=Math.min(30,size+1);store.size=size;save();render()});
+const hb=$('hide');hb.setAttribute('aria-pressed',hideEmpty);
+hb.addEventListener('click',()=>{hideEmpty=!hideEmpty;store.hide=hideEmpty;save();hb.setAttribute('aria-pressed',hideEmpty);render()});
+
+/* add / edit / delete */
+const dlg=$('dlg');let editing=null;
+function openDlg(song){
+  editing=song?song.idx:null;
+  $('dlgT').textContent=song?'Edit tab':'Add tab';
+  $('fVideo').value=song&&song.video?'https://youtu.be/'+song.video:'';
+  $('fTitle').value=song?song.title:'';$('fTab').value=song?song.tab.trim():'';$('err').textContent='';
+  dlg.classList.add('open');setTimeout(()=>$('fTitle').focus(),50);
+}
+const closeDlg=()=>dlg.classList.remove('open');
+$('add').addEventListener('click',()=>openDlg(null));
+$('edit').addEventListener('click',()=>openDlg(all()[cur]));
+$('cancel').addEventListener('click',closeDlg);
+dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
+$('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const title=$('fTitle').value.trim(),tab=$('fTab').value,vraw=$('fVideo').value.trim();
+  if(!parse(tab).n){$('err').textContent='I couldn’t find any tab lines. Each line should start like e| or B|.';return}
+  const video=ytId(vraw);
+  if(vraw&&!video){$('err').textContent='That doesn’t look like a YouTube link.';return}
+  if(editing===null){store.mine.push({title,tab,video});save();closeDlg();pick(BUILTIN.length+store.mine.length-1)}
+  else{store.mine[editing]={title,tab,video};save();closeDlg();fillSongs();render();setVideo()}
+});
+let armed=false;
+$('del').addEventListener('click',()=>{
+  const b=$('del');
+  if(!armed){armed=true;b.textContent='Tap again to delete';setTimeout(()=>{armed=false;b.textContent='Delete'},3000);return}
+  armed=false;b.textContent='Delete';
+  store.mine.splice(all()[cur].idx,1);save();pick(0);
+});
+
+/* landscape + fullscreen */
+const page=$('page'),rb=$('rot');
+const setVars=()=>{const r=document.documentElement.style;r.setProperty('--vw',window.innerWidth+'px');r.setProperty('--vh',window.innerHeight+'px')};
+const sideways=()=>window.innerWidth>window.innerHeight;
+function applyRot(){
+  setVars();page.classList.toggle('rot',rot);page.classList.toggle('full',rot&&sideways());
+  rb.setAttribute('aria-pressed',rot);rb.textContent=rot?'⟲ Portrait':'⟳ Landscape';page.scrollTop=0;render();
+}
+async function goFull(){
+  try{const el=document.documentElement;
+    if(!document.fullscreenElement&&el.requestFullscreen)await el.requestFullscreen({navigationUI:'hide'});
+    else if(el.webkitRequestFullscreen)el.webkitRequestFullscreen();}catch(e){}
+  try{if(screen.orientation&&screen.orientation.lock)await screen.orientation.lock('landscape')}catch(e){}
+}
+async function leaveFull(){
+  try{screen.orientation&&screen.orientation.unlock&&screen.orientation.unlock()}catch(e){}
+  try{if(document.fullscreenElement)await document.exitFullscreen()}catch(e){}
+}
+rb.addEventListener('click',async()=>{
+  rot=!rot;store.rot=rot;save();
+  if(rot)await goFull();else await leaveFull();
+  applyRot();
+});
+const refit=()=>{setVars();if(rot)page.classList.toggle('full',sideways());render()};
+window.addEventListener('resize',refit);
+window.addEventListener('orientationchange',()=>setTimeout(refit,200));
+document.addEventListener('fullscreenchange',refit);
+
+/* ---------- video + sync ---------- */
+function ytId(s){
+  if(!s)return '';
+  const m=s.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})/);
+  return m?m[1]:(/^[\w-]{11}$/.test(s)?s:'');
+}
+store.sync=store.sync||{};
+const syncKey=s=>s.video+'|'+s.title;
+const times=()=>{const s=all()[cur];return s&&s.video?store.sync[syncKey(s)]||null:null};
+let player=null,ytReady=false,ytFailed=false,vid=null,playing=false;
+const vmsg=t=>{const m=$('vmsg');m.textContent=t||'';m.style.display=t?'flex':'none'};
+function loadYT(){
+  if(window.YT&&YT.Player){ytReady=true;setVideo();return}
+  window.onYouTubeIframeAPIReady=()=>{ytReady=true;setVideo()};
+  const sc=document.createElement('script');sc.src='https://www.youtube.com/iframe_api';
+  sc.onerror=()=>{ytFailed=true;setVideo()};document.head.appendChild(sc);
+  setTimeout(()=>{if(!ytReady){ytFailed=true;setVideo()}},9000);
+}
+function setVideo(){
+  const s=all()[cur];
+  $('vbox').hidden=!s.video;
+  updateSyncInfo();
+  if(!s.video){try{player&&player.pauseVideo()}catch(e){}return}
+  if(ytFailed&&!ytReady){vmsg('The video can’t load here. It works in the installed app or when you open the page in your browser, with internet.');return}
+  if(!ytReady){vmsg('Loading video…');return}
+  if(!player){
+    vmsg('');
+    player=new YT.Player('yt',{videoId:s.video,playerVars:{playsinline:1,rel:0,modestbranding:1},
+      events:{onStateChange:e=>{playing=e.data===1;$('play').textContent=playing?'⏸':'▶'},
+              onReady:()=>{try{player.setPlaybackRate(+$('speed').value)}catch(e){}},
+              onError:()=>vmsg('This video can’t be played here (the uploader may have turned off embedding). Try another YouTube link.')}});
+  }else if(vid!==s.video){player.cueVideoById(s.video)}
+  vid=s.video;
+}
+const now=()=>{try{return player&&player.getCurrentTime?player.getCurrentTime():0}catch(e){return 0}};
+$('play').addEventListener('click',()=>{if(!player)return;playing?player.pauseVideo():player.playVideo()});
+$('speed').addEventListener('change',e=>{try{player.setPlaybackRate(+e.target.value)}catch(_){}});
+let follow=store.follow!==false;
+const fb=$('follow');fb.setAttribute('aria-pressed',follow);
+fb.addEventListener('click',()=>{follow=!follow;store.follow=follow;save();fb.setAttribute('aria-pressed',follow)});
+const mb=$('mini');let mini=!!store.mini;
+const applyMini=()=>{$('vbox').classList.toggle('mini',mini);mb.setAttribute('aria-pressed',mini)};applyMini();
+mb.addEventListener('click',()=>{mini=!mini;store.mini=mini;save();applyMini()});
+
+function updateSyncInfo(){
+  const t=times();
+  $('syncinfo').textContent=t?'Synced ✓':'Not synced yet';
+  $('sync').textContent=t?'Re-sync':'Sync';
+}
+// extend tap list to every bar using the average bar length
+function fill(t,n){
+  const out=t.slice(0,n);
+  const steps=[];for(let i=1;i<out.length;i++)steps.push(out[i]-out[i-1]);
+  const avg=steps.length?steps.slice(-4).reduce((a,b)=>a+b,0)/Math.min(4,steps.length):2;
+  while(out.length<n)out.push(out[out.length-1]+avg);
+  out.push(out[out.length-1]+avg); // end of last bar
+  return out;
+}
+let syncing=false,taps=[];
+function syncText(){
+  const n=taps.length;
+  $('synctext').textContent=n===0
+    ?'Play the video. Tap the red button exactly when bar 1 starts, then again at the start of every next bar. You can tap just a few bars and press Done, and I’ll space the rest evenly.'
+    :`${n} of ${P.n} bars tapped.`;
+  $('tap').textContent=n<P.n?`Bar ${n+1} starts now`:'All bars tapped – press Done';
+  $('tap').disabled=n>=P.n;
+}
+$('sync').addEventListener('click',()=>{if(!player)return;syncing=true;taps=[];$('syncp').hidden=false;syncText();try{player.seekTo(0,true);player.playVideo()}catch(e){}});
+$('tap').addEventListener('click',()=>{if(taps.length<P.n){taps.push(now());syncText();if(taps.length===P.n)endSync(true)}});
+$('undo').addEventListener('click',()=>{taps.pop();syncText()});
+$('scancel').addEventListener('click',()=>endSync(false));
+$('sdone').addEventListener('click',()=>endSync(true));
+$('clear').addEventListener('click',()=>{const s=all()[cur];delete store.sync[syncKey(s)];save();endSync(false)});
+function endSync(keep){
+  if(!syncing){updateSyncInfo();return}
+  if(keep){
+    if(taps.length<2){$('synctext').textContent='Tap at least bar 1 and bar 2, then press Done.';return}
+    store.sync[syncKey(all()[cur])]=fill(taps,P.n);save();
+  }
+  syncing=false;$('syncp').hidden=true;updateSyncInfo();
+}
+$('out').addEventListener('click',e=>{
+  const b=e.target.closest('.bar[data-k]');const t=times();
+  if(!b||!t||!player||syncing)return;
+  try{player.seekTo(t[+b.dataset.k],true);player.playVideo()}catch(_){}
+});
+function tick(){
+  const t=times();
+  if(t&&player&&barEls.length){
+    const x=now();let k=-1;
+    for(let i=0;i<P.n;i++)if(x>=t[i]&&x<t[i+1]){k=i;break}
+    if(k!==lastK){
+      barEls.forEach(el=>el.classList.toggle('on',+el.dataset.k===k));
+      if(k>=0&&follow&&playing){const el=barEls[k];el&&el.scrollIntoView({block:'center',behavior:'smooth'})}
+      lastK=k;
+    }
+    if(k>=0){
+      const el=barEls[k],c=el&&el.querySelector('.cur');
+      if(c){const f=(x-t[k])/(t[k+1]-t[k]);const pre=el.querySelector('pre');
+        c.style.left=(pre.offsetLeft+f*pre.offsetWidth)+'px';c.classList.add('go')}
+    }
+  }else if(lastK!==-1){barEls.forEach(el=>el.classList.remove('on'));lastK=-1}
+  requestAnimationFrame(tick);
+}
+
+fillSongs();applyRot();setVideo();loadYT();requestAnimationFrame(tick);
+const ro=new ResizeObserver(()=>render());ro.observe($('out'));
+if(document.fonts)document.fonts.ready.then(render);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
