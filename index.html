@@ -78,6 +78,11 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
 #dlg textarea{min-height:40vh;font:14px/1.35 "JetBrains Mono",ui-monospace,monospace;white-space:pre;overflow:auto}
 #dlg .row{display:flex;gap:8px;justify-content:flex-end}
 #err{color:var(--accent);font-size:14px;margin:0;min-height:1em}
+#check{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:14px;display:grid;gap:6px}
+#check[hidden],#check [hidden]{display:none}
+#check p{margin:0}#chk{font-weight:600}#check.bad #chk{color:var(--accent)}
+#check ul{margin:0;padding-left:20px;color:var(--soft)}
+#check button{justify-self:start;min-height:40px}
 @media(max-width:600px){header{position:static}h1{flex-basis:100%}.ctrl.song{flex:1}.ctrl.song select{width:100%}
   select,button{min-height:40px;font-size:15px}button.sq{width:40px}.vwrap{max-height:30vh}#vbox.mini .vwrap{max-height:18vh}}
 /* sideways mode */
@@ -145,6 +150,8 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
     <input id="fVideo" type="url" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
     <label for="fTab">Paste the tab (lines starting with e| B| G| D| A| E|)</label>
     <textarea id="fTab" required spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <div id="check" hidden><p id="chk"></p><p id="fixhead" hidden>I fixed these things for you:</p><ul id="fixes"></ul>
+      <button type="button" id="unfix" hidden>Undo fixes</button></div>
     <p id="err"></p>
     <div class="row"><button type="button" id="cancel">Cancel</button><button type="submit" class="main">Save</button></div>
   </form>
@@ -153,7 +160,7 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
 
 <script>
 {
-const APPVER='v6'; // keep in step with VERSION in sw.js
+const APPVER='v7'; // keep in step with VERSION in sw.js
 document.getElementById('ver').textContent=APPVER;
 const BUILTIN=[
 {title:"La peace",video:"HeRxRizi0GQ",tab:`
@@ -204,13 +211,87 @@ function notes(p){
   return ev;
 }
 
+/* ---------- tab checker: cleans up pasted tabs, returns {text, fixes[]} ---------- */
+const STD=['e','B','G','D','A','E'];
+const tabby=s=>/^[-\dhpbrx\/\\~^()]*$/.test(s)&&!/x\d|\dx/i.test(s);
+function tabLine(raw){
+  const l=raw.replace(/\s+$/,'');let m,name=null,body;
+  if((m=l.match(/^\s*([a-gA-G][#b]?)\s*(\||:|(?=-))(.*)$/))){name=m[1];body='|'+m[3]}
+  else if((m=l.match(/^\s*(\|?-.*)$/)))body=m[1][0]==='|'?m[1]:'|'+m[1];
+  else return null;
+  const f=[];
+  const last=body.lastIndexOf('|'),rem=body.slice(last+1);
+  if(rem.trim()){const head=rem.match(/^\S*/)[0],keep=tabby(head)?head:'';
+    if(keep!==rem)f.push('Removed text after the tab lines (like “x2” or “repeat”)');
+    body=body.slice(0,last+1)+keep}
+  // must look like tab: a few dashes, and mostly dashes/digits/bar lines (so lyrics like "a-ha" don't count)
+  const dashes=(body.match(/-/g)||[]).length,tabCh=(body.match(/[-\d|]/g)||[]).length;
+  if(dashes<(name?1:3)||tabCh<body.length*0.6)return null;
+  let nb=body.replace(/\|:|:\|/g,'|').replace(/\|{2,}/g,'|');
+  if(nb!==body)f.push('Turned double bar lines and repeat signs (|| |: :|) into normal bar lines');
+  if(!nb.endsWith('|'))nb+='|';
+  return{name,bars:nb.slice(1,-1).split('|'),f};
+}
+function fixTab(src){
+  const fx=new Set();let t=src.replace(/\r/g,'');
+  if(/[–—−]/.test(t)){t=t.replace(/[–—−]/g,'-');fx.add('Changed long dashes (– —) into normal dashes')}
+  t=t.replace(/ /g,' ').replace(/\t/g,'    ');
+  const lines=t.split('\n'),items=lines.map(tabLine),blocks=[];let b=null;
+  items.forEach((it,i)=>{if(it){if(!b)blocks.push(b={start:i,rows:[]});b.rows.push(it)}else b=null});
+  // a lone line of dashes without a string name is probably a divider, not tab
+  const good=blocks.filter(bl=>bl.rows.some(r=>r.name)||bl.rows.length>=3);
+  for(const bl of good){
+    const R=bl.rows;bl.n=R.length;
+    R.forEach(r=>r.f.forEach(x=>fx.add(x)));
+    if(R.some(r=>!r.name)){
+      const std=R.length===4&&R.every(r=>!r.name)?['G','D','A','E']:STD;
+      R.forEach((r,i)=>{if(!r.name)r.name=std[Math.min(i,std.length-1)]});
+      fx.add('Added missing string names (e B G D A E)');
+    }
+    const orig=R.map(r=>r.name);
+    R.forEach(r=>{if(r.name[0].toLowerCase()!=='e')r.name=r.name[0].toUpperCase()+r.name.slice(1)});
+    const es=R.map((r,i)=>r.name[0].toLowerCase()==='e'?i:-1).filter(i=>i>=0);
+    if(es.length>=2)es.forEach((i,j)=>R[i].name=(j===0?'e':'E')+R[i].name.slice(1));
+    if(R.some((r,i)=>r.name!==orig[i]))fx.add('Made the string names consistent (high e on top, low E at the bottom)');
+    const counts=R.map(r=>r.bars.length);
+    if(new Set(counts).size>1){
+      const freq={};counts.forEach(c=>freq[c]=(freq[c]||0)+1);
+      const mode=+Object.keys(freq).sort((a,b)=>freq[b]-freq[a]||b-a)[0];
+      const W=R.find(r=>r.bars.length===mode).bars.map(x=>x.length);
+      R.forEach(r=>{if(r.bars.length===mode)return;const raw=r.bars.join('');let p=0;
+        r.bars=W.map((w,i)=>{const s=i===W.length-1?raw.slice(p):raw.slice(p,p+w);p+=w;return s})});
+      fx.add('Fixed bar lines that didn’t line up between strings');
+    }
+    const W=R[0].bars.map((_,i)=>Math.max(...R.map(r=>r.bars[i].length)));
+    let pad=false;
+    R.forEach(r=>r.bars=r.bars.map((x,i)=>{if(x.length<W[i]){pad=true;return x.padEnd(W[i],'-')}return x}));
+    if(pad)fx.add('Filled short lines with dashes so every string is the same length');
+    bl.W=W;
+  }
+  // every part of the tab needs the same strings, or bars slide out of place
+  if(good.length>1){
+    const order=[...good].sort((a,b)=>b.rows.length-a.rows.length)[0].rows.map(r=>r.name);
+    for(const bl of good)for(const r of bl.rows)if(!order.includes(r.name))order.push(r.name);
+    for(const bl of good){
+      const have=new Set(bl.rows.map(r=>r.name));
+      if(order.every(n=>have.has(n)))continue;
+      bl.rows=order.map(n=>bl.rows.find(r=>r.name===n)||{name:n,bars:bl.W.map(w=>'-'.repeat(w))});
+      fx.add('Added empty lines for strings that were missing in some parts of the tab');
+    }
+  }
+  const byStart=new Map(good.map(bl=>[bl.start,bl])),out=[];
+  for(let i=0;i<lines.length;){const bl=byStart.get(i);
+    if(bl){bl.rows.forEach(r=>out.push(r.name+'|'+r.bars.join('|')+'|'));i+=bl.n}else out.push(lines[i++])}
+  return{text:out.join('\n'),fixes:[...fx]};
+}
+
 function render(){
   const songs=all();
   if(cur>=songs.length)cur=0;
   const s=songs[cur],p=parse(s.tab);
   P=p;N=notes(p);
   $('title').textContent=s.title;document.title=s.title+' – Tab Book';
-  $('meta').textContent=p.n+' bars · '+APPVER;
+  $('meta').textContent=p.n+(p.n===1?' bar':' bars')+' · '+APPVER;
   $('edit').hidden=$('del').hidden=!s.own;
   let rows=p.rows;
   if(hideEmpty)rows=rows.filter(r=>/\d/.test(r.bars.join('')));
@@ -260,8 +341,31 @@ function openDlg(song){
   $('dlgT').textContent=song?'Edit tab':'Add tab';
   $('fVideo').value=song&&song.video?'https://youtu.be/'+song.video:'';
   $('fTitle').value=song?song.title:'';$('fTab').value=song?song.tab.trim():'';$('err').textContent='';
+  beforeFix=null;keepAsIs=false;lastFixes=[];showCheck();
   dlg.classList.add('open');setTimeout(()=>$('fTitle').focus(),50);
 }
+/* check + auto-fix the pasted tab */
+let beforeFix=null,keepAsIs=false,lastFixes=[],checkT=0;
+function showCheck(){
+  const box=$('check'),txt=$('fTab').value;
+  if(!txt.trim()){box.hidden=true;return}
+  const p=parse(txt);box.hidden=false;
+  box.classList.toggle('bad',!p.n);
+  $('chk').textContent=p.n
+    ?`✓ ${p.rows.length} string${p.rows.length>1?'s':''} · ${p.n} bar${p.n>1?'s':''} · ${notes(p).length} note${notes(p).length===1?'':'s'}`
+    :'I can’t find any tab lines yet. Each line should look like e|--3--|.';
+  $('fixes').innerHTML=lastFixes.map(f=>`<li>${esc(f)}</li>`).join('');
+  $('fixhead').hidden=!lastFixes.length;
+  $('unfix').hidden=beforeFix===null;
+}
+function autoFix(){
+  const ta=$('fTab'),src=ta.value,r=fixTab(src);
+  if(r.text!==src.replace(/\r/g,'')){beforeFix=src;ta.value=r.text}else beforeFix=null;
+  lastFixes=r.fixes;keepAsIs=false;$('err').textContent='';showCheck();
+}
+$('fTab').addEventListener('paste',()=>setTimeout(autoFix,0));
+$('fTab').addEventListener('input',()=>{clearTimeout(checkT);checkT=setTimeout(showCheck,400)});
+$('unfix').addEventListener('click',()=>{$('fTab').value=beforeFix;beforeFix=null;lastFixes=[];keepAsIs=true;showCheck()});
 const closeDlg=()=>dlg.classList.remove('open');
 $('add').addEventListener('click',()=>openDlg(null));
 $('edit').addEventListener('click',()=>openDlg(all()[cur]));
@@ -269,6 +373,15 @@ $('cancel').addEventListener('click',closeDlg);
 dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
 $('form').addEventListener('submit',e=>{
   e.preventDefault();
+  // typed or edited tabs get the same check; if something was fixed, show it and wait for a second Save
+  // (the fixer changes nothing on a tab it already fixed, so the second Save goes straight through)
+  if(!keepAsIs){
+    const src=$('fTab').value,r=fixTab(src);
+    if(r.text!==src.replace(/\r/g,'')){
+      if(beforeFix===null)beforeFix=src;$('fTab').value=r.text;lastFixes=r.fixes;showCheck();
+      if(r.fixes.length){$('err').textContent='I fixed a few things in the tab (see the list above). Have a look, then press Save again.';return}
+    }
+  }
   const title=$('fTitle').value.trim(),tab=$('fTab').value,vraw=$('fVideo').value.trim();
   if(!parse(tab).n){$('err').textContent='I couldn’t find any tab lines. Each line should start like e| or B|.';return}
   const video=ytId(vraw);
