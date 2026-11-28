@@ -160,7 +160,7 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
 
 <script>
 {
-const APPVER='v7'; // keep in step with VERSION in sw.js
+const APPVER='v8'; // keep in step with VERSION in sw.js
 document.getElementById('ver').textContent=APPVER;
 const BUILTIN=[
 {title:"La peace",video:"HeRxRizi0GQ",tab:`
@@ -194,7 +194,24 @@ function parse(txt){
   const rows=order.map(k=>strings[k]);
   const n=rows.length?Math.max(...rows.map(r=>r.bars.length)):0;
   const w=[];for(let i=0;i<n;i++)w[i]=Math.max(...rows.map(r=>(r.bars[i]||'').length));
+  // even bars: stretch every bar to the widest one, spreading its notes out in proportion
+  const W=n?Math.max(...w):0;
+  for(let i=0;i<n;i++)if(w[i]<W){
+    for(const r of rows)r.bars[i]=stretch((r.bars[i]||'').padEnd(w[i],'-'),w[i],W);
+    w[i]=W;
+  }
   return{rows,n,w};
+}
+// move each note (any run that isn't '-' or space, e.g. "12" or "5h7") to round(col·W/w); gaps become dashes
+function stretch(bar,w,W){
+  const out=Array(W).fill('-');let end=0;
+  for(const m of bar.matchAll(/[^-\s]+/g)){
+    const len=m[0].length;
+    const at=Math.min(Math.max(Math.round(m.index*W/w),end),W-len);
+    for(let j=0;j<len;j++)out[at+j]=m[0][j];
+    end=at+len;
+  }
+  return out.join('');
 }
 // digits get data-c = their column inside the bar, so the player can light up single notes
 const colour=seg=>seg.replace(/\d+|-+|[^\d-]+/g,(m,off)=>/\d/.test(m[0])?`<span class="f" data-c="${off}">${m}</span>`:m[0]==='-'?`<span class="l">${m}</span>`:esc(m));

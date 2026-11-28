@@ -16,6 +16,7 @@ There is also a preview copy as a claude.ai artifact, but YouTube embeds are blo
 
 ## Features (done)
 - **Tab rendering**: the parser reads lines like `e|--5-3-|--1-0-|` (string name + `|`-separated bars, several blocks get appended per string). Each bar renders as its own `.bar` div (a `<pre>` of all strings) inside a `.sys` flex row.
+- **Even bars**: `parse()` stretches every bar to the widest bar's width (`stretch()`): each note run (anything that isn't `-`/space, e.g. `12`, `5h7`) moves to `round(col·W/w)`, gaps become dashes. Display only – the stored tab text is unchanged, and note syncs stay valid because the note count/order doesn't change.
 - **Auto reflow**: the bars per line are computed from the measured monospace char width vs. the container width (the `#probe` span), and re-run on a `ResizeObserver`. Portrait fits about 2 bars at 16px, landscape fits more.
 - **Controls**: song picker, − / + font size (10–30px), "Only used strings" (hides strings with no fret numbers), red bar numbers.
 - **Landscape button**: tries `requestFullscreen` + `screen.orientation.lock('landscape')`. If the screen isn't actually sideways (e.g. iOS), it falls back to CSS-rotating `#page` 90° (`.rot`). When the viewport really is landscape, `.full` removes the rotation. It uses the `--vw/--vh` CSS vars set from `innerWidth/innerHeight`.
