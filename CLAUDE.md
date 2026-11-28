@@ -22,16 +22,20 @@ There is also a preview copy as a claude.ai artifact, but YouTube embeds are blo
 - **Add / Edit / Delete own tabs**: a bottom-sheet dialog (`#dlg`) with song name, optional YouTube link, and tab text. Delete needs a second tap. The parser validates the tab.
 - **YouTube + sync (Songsterr-like)**:
   - Uses the YouTube IFrame API (`playsinline`). The player sits in `#vbox` with play/pause, speed 0.5/0.75/1×, Follow (auto-scroll), and Small video.
-  - **Sync mode**: the user taps a big button at the start of each bar. After ≥2 taps, **Done** fills the remaining bars with the average of the last ≤4 bar lengths (`fill()`). The stored array has `n+1` entries (the last one is the end of the final bar).
-  - A `requestAnimationFrame` loop (`tick`) highlights the current bar (`.on`) and moves a red cursor (`.cur`) linearly through it, then scrolls it into view when Follow is on.
-  - Tapping a bar seeks the video there. `onError` shows a message if embedding is disabled.
-- **Persistence**: everything lives in `localStorage['tabbook']`: `{size, hide, rot, song, follow, mini, mine:[{title,tab,video}], sync:{"<videoId>|<title>":[times…]}}`.
+  - **Sync mode** has two ways to tap along (toggle in the sync panel, remembered as `store.smode`):
+    - **Each note** (default): the user taps once per note; the next note to tap gets a dashed outline (`.f.next`). Done early → `fillNotes()` guesses the rest from tab column spacing × the tempo of the last ≤8 taps. Stored in `store.nsync[key]`, `N.length+1` entries (last = end).
+    - **Each bar**: one tap per bar start. Done early → `fill()` uses the average of the last ≤4 bar lengths. Stored in `store.sync[key]`, `n+1` entries. Notes inside a bar are then placed by their column position (skipping the usual 1–2 leading dashes, `lead()`).
+    - A new sync of either kind deletes the other one; Clear deletes both.
+  - **Note events** (`notes(p)` → `N`): one event `{k,c,e}` per column where a note/chord starts in bar `k` (overlapping multi-digit frets are merged). Digits render as `<span class="f" data-c="col">`.
+  - **Timeline** (`buildTL()` → `TL={mode,ev:[{k,c,e,t}],end}`) is rebuilt after every render and sync change. The `requestAnimationFrame` loop (`tick`) finds the current event and `show(i)` lights up its bar (`.on`), its digits (`.f.hit`) and a column box (`.cur`); it scrolls the bar into view when Follow is on. Bar-mode bars with no note at the start get a pseudo-event with `c:-1` so the bar still highlights.
+  - Tapping a note seeks the video to that note; tapping elsewhere in a bar seeks to the bar's first event. `onError` shows a message if embedding is disabled.
+- **Persistence**: everything lives in `localStorage['tabbook']`: `{size, hide, rot, song, follow, mini, mine:[{title,tab,video}], smode, sync:{"<videoId>|<title>":[bar times…]}, nsync:{…same key…:[note times…]}}`.
 
 ## Built-in songs (`BUILTIN` array in index.html)
 - **La peace** – video `HeRxRizi0GQ` ("It's La Peace Meme (Easy Guitar Tabs Tutorial)"), 8 bars, uses only the e and B strings.
 
 ## Not yet tested
-- Real YouTube playback on a phone (only tested with a fake player in headless Chromium; highlight, cursor and scroll worked).
+- Real YouTube playback and note-sync tapping on a phone (only tested with a fake player in the desktop browser pane; note highlight, bar mode, tap-to-seek worked).
 - Fullscreen/orientation lock on a real Android device; CSS-rotate fallback on iPhone.
 
 ## Ideas / possible next steps
@@ -39,5 +43,4 @@ There is also a preview copy as a claude.ai artifact, but YouTube embeds are blo
 - Fine-tune the sync: nudge buttons (±0.1 s offset) instead of a full re-sync.
 - Loop a bar range (A–B practice loop) and a count-in.
 - Repeats: map the tab bars onto a video that plays the riff several times.
-- Note-level timing (a cursor that jumps per note column instead of moving linearly).
 - Export/import of own tabs + syncs as JSON (localStorage is per device).

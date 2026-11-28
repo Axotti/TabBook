@@ -43,7 +43,9 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
 .bar{position:relative;border-radius:6px;transition:background .15s}
 .bar[data-k]{cursor:pointer}
 .bar.on{background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.cur{position:absolute;top:1.6em;bottom:0;width:2px;margin-left:-1px;background:var(--accent);display:none;border-radius:2px}
+.cur{position:absolute;top:1.6em;bottom:0;background:color-mix(in srgb,var(--accent) 22%,transparent);display:none;border-radius:4px;pointer-events:none}
+.f.hit{color:#fff;background:var(--accent);border-radius:3px}
+.f.next{outline:2px dashed var(--accent);outline-offset:1px;border-radius:2px}
 .bar.on .cur.go{display:block}
 .num{color:var(--accent);font-size:.72em;font-weight:700;display:block;height:2.2em;line-height:2.2em;white-space:pre}
 /* video */
@@ -120,6 +122,7 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
       <button id="sync">Sync</button>
     </div>
     <div id="syncp" hidden>
+      <div class="vbar"><small>Tap along to:</small><button id="mnote" aria-pressed="true">Each note</button><button id="mbar" aria-pressed="false">Each bar</button></div>
       <p id="synctext"></p>
       <button id="tap">Bar 1 starts now</button>
       <div class="vbar"><button id="undo">Undo</button><button id="clear" class="danger">Clear sync</button><span class="grow"></span><button id="scancel">Cancel</button><button id="sdone" class="main">Done</button></div>
@@ -129,7 +132,7 @@ main{padding:14px calc(max(4vw,12px) + var(--sr)) calc(40px + var(--sb)) calc(ma
     <div class="meta"><span id="meta"></span><button id="edit" hidden>Edit</button><button id="del" class="danger" hidden>Delete</button></div>
     <div id="out"></div>
   </div>
-  <p class="hint">Tap a bar to jump the video there (after syncing). Your own tabs and syncs are saved on this phone.</p>
+  <p class="hint">Tap a bar or a note to jump the video there (after syncing). Your own tabs and syncs are saved on this phone.</p>
 </main>
 </div>
 
@@ -184,19 +187,33 @@ function parse(txt){
   const w=[];for(let i=0;i<n;i++)w[i]=Math.max(...rows.map(r=>(r.bars[i]||'').length));
   return{rows,n,w};
 }
-const colour=seg=>esc(seg).replace(/(\d+)/g,'<span class="f">$1</span>').replace(/(-+)/g,'<span class="l">$1</span>');
+// digits get data-c = their column inside the bar, so the player can light up single notes
+const colour=seg=>seg.replace(/\d+|-+|[^\d-]+/g,(m,off)=>/\d/.test(m[0])?`<span class="f" data-c="${off}">${m}</span>`:m[0]==='-'?`<span class="l">${m}</span>`:esc(m));
+// note events: one per column where a note (or chord) starts; multi-digit frets that overlap get merged
+function notes(p){
+  const ev=[];
+  for(let k=0;k<p.n;k++){
+    const runs=[];
+    for(const r of p.rows){const b=r.bars[k]||'';for(const m of b.matchAll(/\d+/g))runs.push({s:m.index,e:m.index+m[0].length})}
+    runs.sort((a,b)=>a.s-b.s);
+    let last=null;
+    for(const u of runs){if(last&&u.s<last.e)last.e=Math.max(last.e,u.e);else ev.push(last={k,c:u.s,e:u.e})}
+  }
+  return ev;
+}
 
 function render(){
   const songs=all();
   if(cur>=songs.length)cur=0;
   const s=songs[cur],p=parse(s.tab);
+  P=p;N=notes(p);
   $('title').textContent=s.title;document.title=s.title+' – Tab Book';
   $('meta').textContent=p.n+' bars';
   $('edit').hidden=$('del').hidden=!s.own;
   let rows=p.rows;
   if(hideEmpty)rows=rows.filter(r=>/\d/.test(r.bars.join('')));
   const out=$('out');
-  if(!rows.length){out.innerHTML='<p class="empty">No tab lines found in this song.</p>';return}
+  if(!rows.length){out.innerHTML='<p class="empty">No tab lines found in this song.</p>';barEls=[];buildTL();return}
   out.style.fontSize=size+'px';
   const probe=$('probe');probe.style.fontSize=size+'px';
   const cw=probe.getBoundingClientRect().width/10;
@@ -217,9 +234,10 @@ function render(){
     }
     return `<div class="sys"><div class="bar"><span class="num"> </span><pre class="str">${lab}</pre></div>${bars}</div>`;
   }).join('');
-  P=p;barEls=[...out.querySelectorAll('.bar[data-k]')];lastK=-1;
+  barEls=[...out.querySelectorAll('.bar[data-k]')];hitEls=[];lastBar=-1;
+  buildTL();markNext();
 }
-let P={n:0,w:[]},barEls=[],lastK=-1;
+let P={n:0,w:[]},N=[],barEls=[],TL=null,lastI=-1,lastBar=-1,hitEls=[];
 
 function fillSongs(){
   const songs=all();
@@ -298,9 +316,30 @@ function ytId(s){
   const m=s.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})/);
   return m?m[1]:(/^[\w-]{11}$/.test(s)?s:'');
 }
-store.sync=store.sync||{};
+store.sync=store.sync||{};   // bar sync:  "<video>|<title>": [bar start times…, end]
+store.nsync=store.nsync||{}; // note sync: "<video>|<title>": [note times…, end]
 const syncKey=s=>s.video+'|'+s.title;
-const times=()=>{const s=all()[cur];return s&&s.video?store.sync[syncKey(s)]||null:null};
+// how many leading dashes a bar usually has before its first note (so bar-mode timing starts on the beat)
+const lead=()=>{let m=Infinity,seen=-1;for(const v of N)if(v.k!==seen){seen=v.k;m=Math.min(m,v.c)}return m===Infinity?0:Math.min(m,2)};
+const gcol=(k,c)=>{let g=0;for(let j=0;j<k;j++)g+=P.w[j];return g+c};
+// TL = timeline: every note with its time; the player highlights the note that is sounding
+function buildTL(){
+  TL=null;lastI=-2;
+  const s=all()[cur];if(!s||!s.video||!P.n)return;
+  const key=syncKey(s),nt=store.nsync[key],bt=store.sync[key];
+  if(nt&&N.length&&nt.length===N.length+1){
+    TL={mode:'note',ev:N.map((v,i)=>({...v,t:nt[i]})),end:nt[N.length]};
+  }else if(bt&&bt.length>P.n){
+    const L=lead(),ev=[];
+    for(let k=0;k<P.n;k++){
+      const a=bt[k],d=bt[k+1]-a,ns=N.filter(v=>v.k===k),span=P.w[k]-L;
+      if(!ns.length||ns[0].c>L)ev.push({k,c:-1,e:-1,t:a});
+      for(const v of ns)ev.push({...v,t:a+(span>0?Math.min(1,Math.max(0,(v.c-L)/span)):0)*d});
+    }
+    TL={mode:'bar',ev,end:bt[P.n]};
+  }
+}
+const digits=(el,v)=>[...el.querySelectorAll('.f')].filter(f=>{const c=+f.dataset.c;return c>=v.c&&c<v.e});
 let player=null,ytReady=false,ytFailed=false,vid=null,playing=false;
 const vmsg=t=>{const m=$('vmsg');m.textContent=t||'';m.style.display=t?'flex':'none'};
 function loadYT(){
@@ -337,9 +376,8 @@ const applyMini=()=>{$('vbox').classList.toggle('mini',mini);mb.setAttribute('ar
 mb.addEventListener('click',()=>{mini=!mini;store.mini=mini;save();applyMini()});
 
 function updateSyncInfo(){
-  const t=times();
-  $('syncinfo').textContent=t?'Synced ✓':'Not synced yet';
-  $('sync').textContent=t?'Re-sync':'Sync';
+  $('syncinfo').textContent=TL?(TL.mode==='note'?'Synced to notes ✓':'Synced to bars ✓'):'Not synced yet';
+  $('sync').textContent=TL?'Re-sync':'Sync';
 }
 // extend tap list to every bar using the average bar length
 function fill(t,n){
@@ -350,50 +388,90 @@ function fill(t,n){
   out.push(out[out.length-1]+avg); // end of last bar
   return out;
 }
-let syncing=false,taps=[];
-function syncText(){
-  const n=taps.length;
-  $('synctext').textContent=n===0
-    ?'Play the video. Tap the red button exactly when bar 1 starts, then again at the start of every next bar. You can tap just a few bars and press Done, and I’ll space the rest evenly.'
-    :`${n} of ${P.n} bars tapped.`;
-  $('tap').textContent=n<P.n?`Bar ${n+1} starts now`:'All bars tapped – press Done';
-  $('tap').disabled=n>=P.n;
+// note mode, stopped early: guess the rest from the tab spacing (columns) and the tempo of the last taps
+function fillNotes(t){
+  const M=N.length,out=t.slice(0,M),m=out.length,a=Math.max(0,m-8);
+  const g=i=>i<M?gcol(N[i].k,N[i].c):gcol(P.n,lead());
+  let rate=(out[m-1]-out[a])/((g(m-1)-g(a))||1);
+  if(!(rate>0))rate=0.15;
+  for(let i=m;i<=M;i++)out.push(out[m-1]+(g(i)-g(m-1))*rate);
+  return out;
 }
-$('sync').addEventListener('click',()=>{if(!player)return;syncing=true;taps=[];$('syncp').hidden=false;syncText();try{player.seekTo(0,true);player.playVideo()}catch(e){}});
-$('tap').addEventListener('click',()=>{if(taps.length<P.n){taps.push(now());syncText();if(taps.length===P.n)endSync(true)}});
+let syncing=false,taps=[],smode=store.smode==='bar'?'bar':'note';
+const total=()=>smode==='note'?N.length:P.n;
+function syncText(){
+  const n=taps.length,M=total(),what=smode==='note'?'note':'bar';
+  $('mnote').setAttribute('aria-pressed',smode==='note');$('mbar').setAttribute('aria-pressed',smode==='bar');
+  $('synctext').textContent=n===0
+    ?(smode==='note'
+      ?'Play the video and tap the red button every time a note is played. The next note to tap has a dashed box around it in the tab. Tip: set the speed to 0.5× – tapping is easier and the timing still comes out right.'
+      :'Play the video. Tap the red button exactly when bar 1 starts, then again at the start of every next bar. You can tap just a few bars and press Done, and I’ll space the rest evenly.')
+    :`${n} of ${M} ${what}s tapped.`+(smode==='note'&&n<M?' You can press Done early – I’ll guess the rest from the tab spacing.':'');
+  $('tap').textContent=n<M?(smode==='note'?`Note ${n+1} – tap now`:`Bar ${n+1} starts now`):`All ${what}s tapped – press Done`;
+  $('tap').disabled=n>=M;
+  markNext();
+}
+// outline the next note to tap while syncing notes
+function markNext(){
+  document.querySelectorAll('.f.next').forEach(f=>f.classList.remove('next'));
+  if(!syncing||smode!=='note'||taps.length>=N.length)return;
+  const v=N[taps.length],el=barEls[v.k];
+  if(el)digits(el,v).forEach(f=>f.classList.add('next'));
+}
+const setMode=m=>{if(m===smode)return;smode=m;store.smode=m;save();
+  if(taps.length){taps=[];try{player.seekTo(0,true)}catch(e){}}syncText()};
+$('mnote').addEventListener('click',()=>setMode('note'));
+$('mbar').addEventListener('click',()=>setMode('bar'));
+$('sync').addEventListener('click',()=>{if(!player)return;syncing=true;taps=[];show(-1);$('syncp').hidden=false;syncText();try{player.seekTo(0,true);player.playVideo()}catch(e){}});
+$('tap').addEventListener('click',()=>{const M=total();if(taps.length<M){taps.push(now());syncText();if(taps.length===M)endSync(true)}});
 $('undo').addEventListener('click',()=>{taps.pop();syncText()});
 $('scancel').addEventListener('click',()=>endSync(false));
 $('sdone').addEventListener('click',()=>endSync(true));
-$('clear').addEventListener('click',()=>{const s=all()[cur];delete store.sync[syncKey(s)];save();endSync(false)});
+$('clear').addEventListener('click',()=>{const k=syncKey(all()[cur]);delete store.sync[k];delete store.nsync[k];save();endSync(false)});
 function endSync(keep){
-  if(!syncing){updateSyncInfo();return}
-  if(keep){
-    if(taps.length<2){$('synctext').textContent='Tap at least bar 1 and bar 2, then press Done.';return}
-    store.sync[syncKey(all()[cur])]=fill(taps,P.n);save();
+  if(syncing&&keep){
+    if(taps.length<2){$('synctext').textContent=`Tap at least the first two ${smode==='note'?'notes':'bars'}, then press Done.`;return}
+    const k=syncKey(all()[cur]);
+    if(smode==='note'){store.nsync[k]=fillNotes(taps);delete store.sync[k]}
+    else{store.sync[k]=fill(taps,P.n);delete store.nsync[k]}
+    save();
   }
-  syncing=false;$('syncp').hidden=true;updateSyncInfo();
+  syncing=false;$('syncp').hidden=true;markNext();buildTL();updateSyncInfo();
 }
+// tap a note (or a bar) to jump the video there
 $('out').addEventListener('click',e=>{
-  const b=e.target.closest('.bar[data-k]');const t=times();
-  if(!b||!t||!player||syncing)return;
-  try{player.seekTo(t[+b.dataset.k],true);player.playVideo()}catch(_){}
+  const b=e.target.closest('.bar[data-k]');
+  if(!b||!TL||!player||syncing)return;
+  const k=+b.dataset.k,f=e.target.closest('.f'),c=f?+f.dataset.c:-1;
+  const v=(f&&TL.ev.find(v=>v.k===k&&c>=v.c&&c<v.e))||TL.ev.find(v=>v.k===k);
+  if(!v)return;
+  try{player.seekTo(v.t+0.01,true);player.playVideo()}catch(_){}
 });
+// light up event i (-1 = nothing): its bar, its digits, and a box over the column
+function show(i){
+  hitEls.forEach(f=>f.classList.remove('hit'));hitEls=[];
+  const v=i>=0&&TL?TL.ev[i]:null,k=v?v.k:-1;
+  barEls.forEach(el=>{if(+el.dataset.k!==k){el.classList.remove('on');el.querySelector('.cur').classList.remove('go')}});
+  const el=v&&barEls[k];
+  if(el){
+    el.classList.add('on');
+    const cur=el.querySelector('.cur');
+    hitEls=v.c>=0?digits(el,v):[];
+    if(hitEls.length){
+      hitEls.forEach(f=>f.classList.add('hit'));
+      const l=Math.min(...hitEls.map(f=>f.offsetLeft)),r=Math.max(...hitEls.map(f=>f.offsetLeft+f.offsetWidth));
+      cur.style.left=(l-3)+'px';cur.style.width=(r-l+6)+'px';cur.classList.add('go');
+    }else cur.classList.remove('go');
+    if(k!==lastBar&&follow&&playing)el.scrollIntoView({block:'center',behavior:'smooth'});
+  }
+  lastBar=k;lastI=i;
+}
 function tick(){
-  const t=times();
-  if(t&&player&&barEls.length){
-    const x=now();let k=-1;
-    for(let i=0;i<P.n;i++)if(x>=t[i]&&x<t[i+1]){k=i;break}
-    if(k!==lastK){
-      barEls.forEach(el=>el.classList.toggle('on',+el.dataset.k===k));
-      if(k>=0&&follow&&playing){const el=barEls[k];el&&el.scrollIntoView({block:'center',behavior:'smooth'})}
-      lastK=k;
-    }
-    if(k>=0){
-      const el=barEls[k],c=el&&el.querySelector('.cur');
-      if(c){const f=(x-t[k])/(t[k+1]-t[k]);const pre=el.querySelector('pre');
-        c.style.left=(pre.offsetLeft+f*pre.offsetWidth)+'px';c.classList.add('go')}
-    }
-  }else if(lastK!==-1){barEls.forEach(el=>el.classList.remove('on'));lastK=-1}
+  if(TL&&player&&!syncing&&barEls.length){
+    const x=now(),ev=TL.ev;let i=-1;
+    if(x>=ev[0].t&&x<TL.end){i=ev.length-1;while(i>0&&ev[i].t>x)i--}
+    if(i!==lastI)show(i);
+  }else if(lastI!==-1)show(-1);
   requestAnimationFrame(tick);
 }
 
