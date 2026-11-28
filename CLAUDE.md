@@ -11,7 +11,7 @@ The owner is a beginner guitarist and uses it mostly on mobile. Keep the UI simp
 | `sw.js` | Service worker: network-first, offline fallback. Only caches same-origin + Google Fonts. **Bump `VERSION` when shipping changes.** |
 | `icon-192.png`, `icon-512.png`, `maskable-512.png`, `apple-touch-icon.png` | App icons (flat in root on purpose – easier upload from a phone) |
 
-Planned hosting: **GitHub Pages** (public repo, deploy from `main`, root). The site is not deployed yet.
+Hosting: **GitHub Pages** from `main` / root. Repo: https://github.com/Axotti/TabBook, live at https://axotti.github.io/TabBook/. Pushing to `main` redeploys (remember to bump `VERSION` in `sw.js`).
 There is also a preview copy as a claude.ai artifact, but YouTube embeds are blocked there, so the video only works when hosted.
 
 ## Features (done)
